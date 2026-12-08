@@ -1,12 +1,18 @@
 import pika
 import threading
 from app.constant.queue import exchange, queue
-from app.module.document.store import store_callback
+from app.module.document import store_callback
 from app.util import log
+from app.core import config
+from dotenv import load_dotenv
 
 
 def main():
-    connection = pika.Connection(pika.ConnectionParameters(host="localhost"))
+    load_dotenv()
+
+    connection = pika.Connection(
+        pika.ConnectionParameters(host=config.mq.host, port=config.mq.port)
+    )
     channel = connection.channel()
 
     channel.exchange_declare(exchange.documentTopic, "topic", durable=True)
@@ -19,6 +25,7 @@ def main():
     )
 
     channel.queue_bind(queue.documentStore, exchange.documentTopic, "document.*")
+
     channel.basic_consume(queue.documentStore, on_message_callback=store_callback)
 
     log.logger.info("consumer starting")
