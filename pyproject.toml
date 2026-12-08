@@ -1,0 +1,10 @@
+[project]
+name = "inversity-mq"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "pika>=1.5.1",
+    "structlog>=26.1.0",
+]
