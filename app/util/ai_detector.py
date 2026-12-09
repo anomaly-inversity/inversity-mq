@@ -1,6 +1,7 @@
 import torch
 from transformers import AutoTokenizer, AutoModelForSequenceClassification
 from app.core import config
+from dataclasses import dataclass
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 classes = ["ai", "human"]
@@ -58,7 +59,14 @@ def load_model():
     return model
 
 
-def predicts(data: dict):
+@dataclass
+class PredictOutput:
+    label: str
+    ai_score: float
+    human_score: float
+
+
+def predicts(data: dict) -> PredictOutput:
     model = load_model()
     encoded_data = [
         encode_document({"content": item["sentence"], "lang": 0}, fixed_size=True)
@@ -75,6 +83,9 @@ def predicts(data: dict):
             probs = torch.nn.functional.softmax(preds, dim=1)
             label_preds = torch.argmax(preds, dim=1)
             confidence = torch.round(probs * 100, decimals=2)
-            print(
-                f"- Predicted as {classes[label_preds.squeeze(0)]} with confidence {torch.max(confidence)}%"
+
+            return PredictOutput(
+                label=classes[label_preds.squeeze(0)],
+                ai_score=confidence[0][0].item(),
+                human_score=confidence[0][1].item(),
             )

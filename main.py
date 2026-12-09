@@ -26,7 +26,9 @@ def main():
 
     channel.queue_bind(queue.documentStore, exchange.documentTopic, "document.*")
 
-    channel.basic_consume(queue.documentStore, on_message_callback=store_callback)
+    channel.basic_consume(
+        queue.documentStore, on_message_callback=store_callback, auto_ack=True
+    )
 
     log.logger.info("consumer starting")
 

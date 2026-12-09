@@ -1,7 +1,6 @@
 import re
 import json
 import tempfile
-import pandas as pd
 from pypdf import PdfReader
 from pika import BasicProperties
 from pika.adapters.blocking_connection import BlockingChannel
@@ -10,6 +9,7 @@ from app.db.schema import Document
 from app.util.db import get_db
 from app.util.log import logger
 from app.util.disk import s3_disk
+from app.util.ai_detector import predicts
 
 HEADING_PATTERN = re.compile(r"^(?:\d+(?:\.\d+)*\.?\s+[A-Z]|BAB\s+[IVX\d]+)")
 
@@ -56,6 +56,7 @@ def store_callback(ch: BlockingChannel, method, prop: BasicProperties, body: byt
         json_encoded = body.decode()
         data = json.loads(json_encoded)
         documentId = data.get("documentId")
+        log.info("processing", documentId=documentId)
 
         data = []
         for db in get_db():
@@ -94,10 +95,28 @@ def store_callback(ch: BlockingChannel, method, prop: BasicProperties, body: byt
                                     }
                                 )
 
-        df = pd.DataFrame(data)
+        sentences_per_page: dict[int, list[str]] = {}
+        for item in data:
+            page = item["page"]
+
+            if sentences_per_page.get(page) is None:
+                sentences_per_page[page] = [item]
+            else:
+                sentences_per_page[page].append(item)
+
+        total = len(data)
+        ai_count = 0
+        ai_percentage = 0
+
+        for key, value in sentences_per_page.items():
+            output = predicts(value)
+            ai_percentage += output.ai_score
+            if output.label == "ai":
+                ai_count += 0
+
+        percent = round(ai_percentage / total, 2)
+        log.info("success", result=f"{percent}%")
 
     except Exception as e:
         log.error(e)
         pass
-
-    ch.basic_ack(1)
