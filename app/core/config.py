@@ -25,10 +25,16 @@ class ConfigS3:
     bucket_name: str = os.getenv("S3_BUCKET", "inversity")
 
 
+class ConfigAIDetector:
+    pretrained: str = os.getenv("AI_DETECTOR_PRETRAINED", "microsoft/mdeberta-v3-base")
+    path: str = os.getenv("AI_DETECTOR_PATH", "")
+
+
 class Config:
     db = ConfigDB()
     mq = ConfigMQ()
     s3 = ConfigS3()
+    ai_detector = ConfigAIDetector()
 
 
 config = Config()

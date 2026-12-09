@@ -22,3 +22,6 @@ class S3Disk:
 
     def download_file(self, key: str, local_path: str):
         self.client.download_file(self.bucket_name, key, local_path)
+
+
+s3_disk = S3Disk()

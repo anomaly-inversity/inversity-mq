@@ -72,7 +72,7 @@ class Document(Base):
     )
     userId: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("public.users.id"),
+        ForeignKey("users.id"),
         nullable=False,
     )
     title: Mapped[str] = mapped_column(String, nullable=False)
@@ -87,7 +87,7 @@ class Document(Base):
         ),
         nullable=False,
         default=DocumentStatusEnum.pending,
-        server_default=text('\'pending\'::"public"."documentStatusEnum"'),
+        server_default=text("'pending'::\"documentStatusEnum\""),
     )
     createdAt: Mapped[datetime.datetime] = mapped_column(
         DateTime,
@@ -116,7 +116,7 @@ class DocumentReview(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     documentId: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("public.documents.id"),
+        ForeignKey("documents.id"),
         nullable=False,
     )
     sentence: Mapped[str] = mapped_column(Text, nullable=False)
