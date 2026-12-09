@@ -66,12 +66,14 @@ class PredictOutput:
     human_score: float
 
 
-def predicts(data: dict) -> PredictOutput:
+def predicts(data: dict) -> list[PredictOutput]:
     model = load_model()
     encoded_data = [
         encode_document({"content": item["sentence"], "lang": 0}, fixed_size=True)
         for item in data
     ]
+
+    outputs = []
 
     model.eval()
     with torch.no_grad():
@@ -84,8 +86,12 @@ def predicts(data: dict) -> PredictOutput:
             label_preds = torch.argmax(preds, dim=1)
             confidence = torch.round(probs * 100, decimals=2)
 
-            return PredictOutput(
-                label=classes[label_preds.squeeze(0)],
-                ai_score=confidence[0][0].item(),
-                human_score=confidence[0][1].item(),
+            outputs.append(
+                PredictOutput(
+                    label=classes[label_preds.squeeze(0)],
+                    ai_score=confidence[0][0].item(),
+                    human_score=confidence[0][1].item(),
+                )
             )
+
+        return outputs

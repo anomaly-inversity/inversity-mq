@@ -105,17 +105,22 @@ def store_callback(ch: BlockingChannel, method, prop: BasicProperties, body: byt
                 sentences_per_page[page].append(item)
 
         total = len(data)
-        ai_count = 0
-        ai_percentage = 0
+        ai_score = 0
+        human_score = 0
 
         for key, value in sentences_per_page.items():
-            output = predicts(value)
-            ai_percentage += output.ai_score
-            if output.label == "ai":
-                ai_count += 0
+            outputs = predicts(value)
+            for output in outputs:
+                ai_score += output.ai_score
+                human_score += output.human_score
 
-        percent = round(ai_percentage / total, 2)
-        log.info("success", result=f"{percent}%")
+        ai_percent = round(ai_score / total, 2)
+        human_percent = round(human_score / total, 2)
+
+        log.info(
+            "success",
+            result={"ai": f"{ai_percent}%", "human": f"{human_percent}%"},
+        )
 
     except Exception as e:
         log.error(e)
