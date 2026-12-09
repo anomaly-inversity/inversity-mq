@@ -66,7 +66,7 @@ class PredictOutput:
     human_score: float
 
 
-def predicts(data: dict) -> list[PredictOutput]:
+def predicts(data: list) -> list[PredictOutput]:
     model = load_model()
     encoded_data = [
         encode_document({"content": item["sentence"], "lang": 0}, fixed_size=True)

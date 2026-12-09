@@ -50,7 +50,6 @@ def rebuild_paragraphs(raw_text: str) -> list[str]:
 
 def store_callback(ch: BlockingChannel, method, prop: BasicProperties, body: bytes):
     log = logger.bind(service="document_store")
-    log.info("receiving message")
 
     try:
         json_encoded = body.decode()
@@ -95,7 +94,7 @@ def store_callback(ch: BlockingChannel, method, prop: BasicProperties, body: byt
                                     }
                                 )
 
-        sentences_per_page: dict[int, list[str]] = {}
+        sentences_per_page: dict[int, list] = {}
         for item in data:
             page = item["page"]
 
