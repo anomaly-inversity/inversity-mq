@@ -1,5 +1,5 @@
 import re
-import io
+import os
 import json
 import tempfile
 import asyncio
@@ -172,6 +172,9 @@ async def store_callback(
                 with tempfile.NamedTemporaryFile() as f:
                     s3_disk.download_file(document.filePath, f.name)
                     reader = PdfReader(f.name)
+
+                    size = os.path.getsize(f.name)
+                    document.fileSize = size
 
                     for i, page in enumerate(reader.pages):
                         text = page.extract_text()

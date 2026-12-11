@@ -77,6 +77,7 @@ class Document(Base):
     )
     title: Mapped[str] = mapped_column(String, nullable=False)
     filePath: Mapped[str] = mapped_column(String, nullable=False)
+    fileSize: Mapped[float] = mapped_column(Float, nullable=True)
     thumbnailPath: Mapped[str] = mapped_column(String, nullable=True)
     aiSummary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     aiScore: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
