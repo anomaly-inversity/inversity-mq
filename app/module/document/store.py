@@ -1,4 +1,5 @@
 import re
+import io
 import json
 import tempfile
 import asyncio
@@ -6,7 +7,7 @@ import aio_pika
 from pypdf import PdfReader
 from sqlalchemy import delete, select, update
 from dataclasses import dataclass
-
+from pdf2image import convert_from_path
 from sqlalchemy.orm import Session
 from app.db.schema import Document, DocumentReview, DocumentStatusEnum
 from app.util.db import get_db
@@ -124,6 +125,23 @@ async def check_ai_in_document(
     return result
 
 
+async def generate_thumbnail(db: Session, document: Document, file: str, log) -> str:
+    images = convert_from_path(file, first_page=1, last_page=1)
+    image = images[0]
+
+    with tempfile.NamedTemporaryFile() as f:
+        image.save(f.name, "PNG")
+        thumbnail_path = f"cover/{document.id}.png"
+        s3_disk.upload_file(thumbnail_path, f.name)
+
+        log.info("thumbnail generated", path=thumbnail_path)
+
+        document.thumbnailPath = thumbnail_path
+        db.commit()
+
+        return thumbnail_path
+
+
 async def store_callback(
     message: aio_pika.abc.AbstractIncomingMessage,
 ):
@@ -135,7 +153,9 @@ async def store_callback(
             json_encoded = message.body.decode()
             data = json.loads(json_encoded)
             documentId = data.get("documentId")
-            log.info("processing", documentId=documentId)
+            log = log.bind(documentId=documentId)
+
+            log.info("processing")
 
             data = []
             for db in get_db():
@@ -186,14 +206,15 @@ async def store_callback(
                                         }
                                     )
 
-                await asyncio.gather(
-                    check_ai_in_document(db, document, data, log),
-                )
+                    await asyncio.gather(
+                        generate_thumbnail(db, document, f.name, log),
+                        check_ai_in_document(db, document, data, log),
+                    )
 
                 document.status = DocumentStatusEnum.success
                 db.commit()
 
-            log.info("finish", documentId=documentId)
+            log.info("finish")
 
         except Exception as e:
             if documentId:

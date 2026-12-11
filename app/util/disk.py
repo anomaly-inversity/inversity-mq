@@ -23,5 +23,11 @@ class S3Disk:
     def download_file(self, key: str, local_path: str):
         self.client.download_file(self.bucket_name, key, local_path)
 
+    def upload_file(self, key: str, f):
+        if isinstance(f, str):
+            self.client.upload_file(f, self.bucket_name, key)
+        else:
+            self.client.upload_fileobj(f, self.bucket_name, key)
+
 
 s3_disk = S3Disk()
