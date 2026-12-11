@@ -4,8 +4,6 @@ import tempfile
 import asyncio
 import aio_pika
 from pypdf import PdfReader
-from pika import BasicProperties
-from pika.adapters.blocking_connection import BlockingChannel
 from sqlalchemy import delete, select, update
 from dataclasses import dataclass
 
