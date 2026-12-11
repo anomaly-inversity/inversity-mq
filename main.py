@@ -1,5 +1,5 @@
-import pika
-import threading
+import asyncio
+import aio_pika
 from app.constant.queue import exchange, queue
 from app.module.document import store_callback
 from app.util import log
@@ -7,37 +7,34 @@ from app.core import config
 from dotenv import load_dotenv
 
 
-def main():
+async def main():
     load_dotenv()
 
-    connection = pika.Connection(
-        pika.ConnectionParameters(host=config.mq.host, port=config.mq.port)
-    )
-    channel = connection.channel()
-
-    channel.exchange_declare(exchange.documentTopic, "topic", durable=True)
-    channel.queue_declare(
-        queue.documentStore,
-        durable=True,
-        arguments={
-            "x-queue-type": "quorum",
-        },
+    connection = await aio_pika.connect_robust(
+        f"amqp://guest:guest@{config.mq.host}:{config.mq.port}/"
     )
 
-    channel.queue_bind(queue.documentStore, exchange.documentTopic, "document.*")
+    async with connection:
+        channel = await connection.channel()
 
-    channel.basic_consume(
-        queue.documentStore, on_message_callback=store_callback, auto_ack=True
-    )
+        await channel.declare_exchange(exchange.documentTopic, "topic", durable=True)
+        q = await channel.declare_queue(
+            queue.documentStore,
+            durable=True,
+            arguments={
+                "x-queue-type": "quorum",
+            },
+        )
 
-    log.logger.info("consumer starting")
+        await q.bind(exchange.documentTopic, "document.*")
+        await q.consume(store_callback)
 
-    try:
-        threading.Event().wait()
-    except KeyboardInterrupt:
-        log.logger.info("Stopping consumer...")
-        connection.close()
+        log.logger.info("consumer starting")
+        await asyncio.Future()
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        log.logger.info("consumer stopped")

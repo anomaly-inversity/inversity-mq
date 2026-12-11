@@ -1,11 +1,16 @@
 import re
 import json
 import tempfile
+import asyncio
+import aio_pika
 from pypdf import PdfReader
 from pika import BasicProperties
 from pika.adapters.blocking_connection import BlockingChannel
-from sqlalchemy import select
-from app.db.schema import Document
+from sqlalchemy import delete, select, update
+from dataclasses import dataclass
+
+from sqlalchemy.orm import Session
+from app.db.schema import Document, DocumentReview, DocumentStatusEnum
 from app.util.db import get_db
 from app.util.log import logger
 from app.util.disk import s3_disk
@@ -48,79 +53,157 @@ def rebuild_paragraphs(raw_text: str) -> list[str]:
     return blocks
 
 
-def store_callback(ch: BlockingChannel, method, prop: BasicProperties, body: bytes):
-    log = logger.bind(service="document_store")
+@dataclass
+class CheckAIInDocumentOutput:
+    ai_score: float
+    human_score: float
+    data: list[dict]
 
-    try:
-        json_encoded = body.decode()
-        data = json.loads(json_encoded)
-        documentId = data.get("documentId")
-        log.info("processing", documentId=documentId)
 
-        data = []
-        for db in get_db():
-            stmt = select(Document).where(Document.id == documentId).limit(1)
-            document = db.scalar(stmt)
+async def check_ai_in_document(
+    db: Session, document: Document, data: list[dict], log
+) -> CheckAIInDocumentOutput:
+    sentences_per_page: dict[int, list] = {}
+    for item in data:
+        page = item["page"]
 
-            if document is None:
-                raise Exception("document not found")
+        if sentences_per_page.get(page) is None:
+            sentences_per_page[page] = [item]
+        else:
+            sentences_per_page[page].append(item)
 
-            with tempfile.NamedTemporaryFile() as f:
-                s3_disk.download_file(document.filePath, f.name)
-                reader = PdfReader(f.name)
+    total = len(data)
+    ai_score = 0
+    human_score = 0
 
-                for i, page in enumerate(reader.pages):
-                    text = page.extract_text()
-                    if not text:
-                        continue
+    idx = 0
+    for key, value in sentences_per_page.items():
+        outputs = predicts(value)
+        for output in outputs:
+            data[idx]["ai_score"] = output.ai_score
+            data[idx]["human_score"] = output.human_score
+            data[idx]["label"] = output.label
 
-                    blocks = rebuild_paragraphs(text)
-                    for block in blocks:
-                        sentences = re.split(
-                            r"(?<!\bRp)(?<!\bNo)(?<!\bDr)(?<!\bDrs)(?<!\bProf)(?<!\bS\.Pd)(?<!\bS\.Kom)(?<=[.?!])\s+",
-                            block,
-                        )
+            ai_score += output.ai_score
+            human_score += output.human_score
+            idx += 1
 
-                        for sentence in sentences:
-                            clean_sentence = sentence.strip()
-                            if clean_sentence and len(clean_sentence.split(" ")) >= 8:
-                                data.append(
-                                    {
-                                        "lang": (
-                                            "en" if "the" in clean_sentence else "id"
-                                        ),
-                                        "sentence": clean_sentence.replace('"', '""'),
-                                        "page": i + 1,
-                                    }
-                                )
+    ai_percent = round(ai_score / total, 2)
+    human_percent = round(human_score / total, 2)
 
-        sentences_per_page: dict[int, list] = {}
-        for item in data:
-            page = item["page"]
+    log.info(
+        "success",
+        result={"ai": f"{ai_percent}%", "human": f"{human_percent}%"},
+    )
 
-            if sentences_per_page.get(page) is None:
-                sentences_per_page[page] = [item]
-            else:
-                sentences_per_page[page].append(item)
+    result = CheckAIInDocumentOutput(
+        ai_score=ai_percent,
+        human_score=human_percent,
+        data=data,
+    )
 
-        total = len(data)
-        ai_score = 0
-        human_score = 0
+    data_after_checked = result.data
 
-        for key, value in sentences_per_page.items():
-            outputs = predicts(value)
-            for output in outputs:
-                ai_score += output.ai_score
-                human_score += output.human_score
+    db.execute(delete(DocumentReview).where(DocumentReview.documentId == document.id))
 
-        ai_percent = round(ai_score / total, 2)
-        human_percent = round(human_score / total, 2)
+    db.add_all(
+        [
+            DocumentReview(
+                documentId=document.id,
+                sentence=d["sentence"],
+                aiScore=d["ai_score"],
+                page=d["page"],
+                paragraph=i + 1,
+            )
+            for i, d in enumerate(data_after_checked)
+        ]
+    )
 
-        log.info(
-            "success",
-            result={"ai": f"{ai_percent}%", "human": f"{human_percent}%"},
-        )
+    document.aiScore = result.ai_score
 
-    except Exception as e:
-        log.error(e)
-        pass
+    db.commit()
+
+    return result
+
+
+async def store_callback(
+    message: aio_pika.abc.AbstractIncomingMessage,
+):
+    async with message.process():
+        log = logger.bind(service="document_store")
+        documentId: str = ""
+
+        try:
+            json_encoded = message.body.decode()
+            data = json.loads(json_encoded)
+            documentId = data.get("documentId")
+            log.info("processing", documentId=documentId)
+
+            data = []
+            for db in get_db():
+                document = db.scalar(
+                    select(Document).where(Document.id == documentId).limit(1)
+                )
+
+                if document is None:
+                    raise Exception("document not found")
+
+                document.status = DocumentStatusEnum.inProgress
+                db.commit()
+
+                with tempfile.NamedTemporaryFile() as f:
+                    s3_disk.download_file(document.filePath, f.name)
+                    reader = PdfReader(f.name)
+
+                    for i, page in enumerate(reader.pages):
+                        text = page.extract_text()
+                        if not text:
+                            continue
+
+                        blocks = rebuild_paragraphs(text)
+
+                        for block in blocks:
+                            sentences = re.split(
+                                r"(?<!\bRp)(?<!\bNo)(?<!\bDr)(?<!\bDrs)(?<!\bProf)(?<!\bS\.Pd)(?<!\bS\.Kom)(?<=[.?!])\s+",
+                                block,
+                            )
+
+                            for sentence in sentences:
+                                clean_sentence = sentence.strip()
+                                if (
+                                    clean_sentence
+                                    and len(clean_sentence.split(" ")) >= 8
+                                ):
+                                    data.append(
+                                        {
+                                            "lang": (
+                                                "en"
+                                                if "the" in clean_sentence
+                                                else "id"
+                                            ),
+                                            "sentence": clean_sentence.replace(
+                                                '"', '""'
+                                            ),
+                                            "page": i + 1,
+                                        }
+                                    )
+
+                await asyncio.gather(
+                    check_ai_in_document(db, document, data, log),
+                )
+
+                document.status = DocumentStatusEnum.success
+                db.commit()
+
+            log.info("finish", documentId=documentId)
+
+        except Exception as e:
+            if documentId:
+                for db in get_db():
+                    db.execute(
+                        update(Document)
+                        .where(Document.id == documentId)
+                        .values(status=DocumentStatusEnum.failed)
+                    )
+            log.error(e)
+            pass
