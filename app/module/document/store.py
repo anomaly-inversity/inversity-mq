@@ -14,6 +14,7 @@ from app.util.db import get_db
 from app.util.log import logger
 from app.util.disk import s3_disk
 from app.util.ai_detector import predicts
+from app.util.redis import redis
 
 HEADING_PATTERN = re.compile(r"^(?:\d+(?:\.\d+)*\.?\s+[A-Z]|BAB\s+[IVX\d]+)")
 
@@ -142,9 +143,15 @@ async def generate_thumbnail(db: Session, document: Document, file: str, log) ->
         return thumbnail_path
 
 
+def publish_job(data: dict):
+    payload = json.dumps(data)
+    redis.publish(f"document.{data['relatedId']}", payload)
+
+
 async def store_callback(
     message: aio_pika.abc.AbstractIncomingMessage,
 ):
+
     async with message.process():
         log = logger.bind(service="document_store")
         documentId: str = ""
@@ -154,6 +161,16 @@ async def store_callback(
             data = json.loads(json_encoded)
             documentId = data.get("documentId")
             log = log.bind(documentId=documentId)
+
+            job = {
+                "progress": 0,
+                "event": "document.store",
+                "status": "pending",
+                "relatedEntity": "document",
+                "relatedId": documentId,
+                "events": [],
+            }
+            publish_job(job)
 
             log.info("processing")
 
@@ -169,12 +186,21 @@ async def store_callback(
                 document.status = DocumentStatusEnum.inProgress
                 db.commit()
 
+                job["progress"] += 5
+                job["status"] = "inProgress"
+                job["events"].append({"message": "Store document processing"})
+                publish_job(job)
+
                 with tempfile.NamedTemporaryFile() as f:
                     s3_disk.download_file(document.filePath, f.name)
                     reader = PdfReader(f.name)
 
                     size = os.path.getsize(f.name)
                     document.fileSize = size
+
+                    job["progress"] += 10
+                    job["events"].append({"message": "Reading document"})
+                    publish_job(job)
 
                     for i, page in enumerate(reader.pages):
                         text = page.extract_text()
@@ -209,10 +235,21 @@ async def store_callback(
                                         }
                                     )
 
+                    job["events"].append(
+                        {"message": "Content document extracted", "data": data}
+                    )
+                    job["progress"] += 20
+                    publish_job(job)
+
                     await asyncio.gather(
                         generate_thumbnail(db, document, f.name, log),
                         check_ai_in_document(db, document, data, log),
                     )
+
+                job["progress"] = 100
+                job["events"].append({"message": "Document store finished"})
+                job["status"] = "success"
+                publish_job(job)
 
                 document.status = DocumentStatusEnum.success
                 db.commit()

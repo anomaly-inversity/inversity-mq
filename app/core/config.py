@@ -24,6 +24,12 @@ class ConfigMQ:
 
 
 @dataclass
+class ConfigRedis:
+    host: str
+    port: int
+
+
+@dataclass
 class ConfigS3:
     endpoint: str
     region: str
@@ -42,6 +48,7 @@ class ConfigAIDetector:
 class Config:
     db: ConfigDB
     mq: ConfigMQ
+    redis: ConfigRedis
     s3: ConfigS3
     ai_detector: ConfigAIDetector
 
@@ -57,6 +64,10 @@ config: Config = Config(
     mq=ConfigMQ(
         host=os.getenv("MQ_HOST", "localhost"),
         port=int(os.getenv("MQ_PORT", "5672")),
+    ),
+    redis=ConfigRedis(
+        host=os.getenv("REDIS_HOST", "localhost"),
+        port=int(os.getenv("REDIS_PORT", "6379")),
     ),
     s3=ConfigS3(
         endpoint=os.getenv("S3_ENDPOINT", "http://localhost:9000"),
