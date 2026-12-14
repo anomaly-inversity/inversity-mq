@@ -145,7 +145,7 @@ async def generate_thumbnail(db: Session, document: Document, file: str, log) ->
 
 def publish_job(data: dict):
     payload = json.dumps(data)
-    redis.publish(f"document.{data['relatedId']}", payload)
+    redis.publish(f"document:{data['relatedId']}", payload)
 
 
 async def store_callback(
