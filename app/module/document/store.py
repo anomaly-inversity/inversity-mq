@@ -53,6 +53,55 @@ def rebuild_paragraphs(raw_text: str) -> list[str]:
     return blocks
 
 
+def rebuild_sentence(x: str) -> str:
+    if (
+        re.findall(r"[a-z][0-9]{6,8}", x, flags=re.IGNORECASE)
+        or re.findall(r"(kata kunci|keywords?|key words?)\s*?:", x, flags=re.IGNORECASE)
+        or re.findall(r"\.{3,}", x)
+        or re.findall(
+            r"(dosen|pembimbing|penguji|advisor|supervisor|anggota\spenguji)\s((pembimbing|penguji)\s)?(utama|i|ii|iii)?",
+            x,
+            flags=re.IGNORECASE,
+        )
+        or re.findall(
+            r"(\((dosen|penguji|pembimbing|advisor|supervisor|anggota\spenguji)\)|(dosen|penguji|pembimbing|advisor|supervisor|anggota\spenguji)(,|:))",
+            x,
+            flags=re.IGNORECASE,
+        )
+        or re.findall(r"(supervised\sby|di\s?bimbing\soleh)", x, flags=re.IGNORECASE)
+        or re.findall(r"\bnim", x, flags=re.IGNORECASE)
+        or re.findall(r"(program stud(i|y)|study program)", x, flags=re.IGNORECASE)
+        or re.findall(r",\s(politeknik\snegeri\sjember),", x, flags=re.IGNORECASE)
+    ):
+        return ""
+
+    x = re.sub(r"\s+", " ", x)
+    x = re.sub(
+        r"^(?=[ivxlcdmIVXLCDM])(m{0,3})(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})[\.\)\-\s]+",
+        "",
+        x,
+        flags=re.IGNORECASE,
+    )
+    x = re.sub(r"^[0-9]{1,3}\s", "", x)
+    x = re.sub(r"^.{,8}(\.|\)) ", "", x)
+    x = re.sub(r"\s\(\s?.+?\,?\s?[0-9]{4}([a-z]*)?\s?\)", "", x)
+    x = re.sub(r"\s?\(\s?[0-9]{4}\s?\)", "", x)
+    x = re.sub(
+        r"((bab|chapter)\s)?((1|2|3|4|5|i|ii|iii|iv|v)\.?\s?(pendahuluan|landasan\steori|(tinjauan|kajian)\spustaka|(metode|metodologi)\s(kegiatan|penelitian)|(hasil\s)?(dan\s)?pembahasan|kesimpulan(\sdan)?(\ssaran)?))",
+        "",
+        x,
+        flags=re.IGNORECASE,
+    )
+    x = re.sub(
+        r"^(pendahuluan|landasan\steori|(tinjauan|kajian)\spustaka|(metode|metodologi)\s(kegiatan|penelitian)|(hasil\s)?(dan\s)?pembahasan|kesimpulan(\sdan)?(\ssaran)?)\s",
+        "",
+        x,
+        flags=re.IGNORECASE,
+    )
+
+    return x
+
+
 @dataclass
 class CheckAIInDocumentOutput:
     ai_score: float
@@ -203,8 +252,24 @@ async def store_callback(
                     job["events"].append({"message": "Extracting some of contents"})
                     publish_job(job)
 
+                    in_content = False
+
                     for i, page in enumerate(reader.pages):
                         text = page.extract_text()
+
+                        if "....." in text or "………" in text:
+                            in_content = True
+                            continue
+
+                        if not in_content:
+                            continue
+
+                        if (
+                            "daftar pustaka" in text.lower()
+                            or "bibliography" in text.lower()
+                        ):
+                            break
+
                         if not text:
                             continue
 
@@ -217,7 +282,9 @@ async def store_callback(
                             )
 
                             for sentence in sentences:
+                                sentence = rebuild_sentence(sentence)
                                 clean_sentence = sentence.strip()
+
                                 if (
                                     clean_sentence
                                     and len(clean_sentence.split(" ")) >= 8
