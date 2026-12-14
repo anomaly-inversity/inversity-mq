@@ -145,7 +145,6 @@ async def generate_thumbnail(db: Session, document: Document, file: str, log) ->
 
 def publish_job(data: dict):
     payload = json.dumps(data)
-    print("channel", f"document:{data['relatedId']}")
     redis.publish(f"document:{data['relatedId']}", payload)
 
 
