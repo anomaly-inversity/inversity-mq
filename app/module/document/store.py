@@ -145,6 +145,7 @@ async def generate_thumbnail(db: Session, document: Document, file: str, log) ->
 
 def publish_job(data: dict):
     payload = json.dumps(data)
+    print("channel", f"document:{data['relatedId']}")
     redis.publish(f"document:{data['relatedId']}", payload)
 
 
@@ -170,6 +171,7 @@ async def store_callback(
                 "relatedId": documentId,
                 "events": [],
             }
+            job["events"].append({"message": "Starting document process"})
             publish_job(job)
 
             log.info("processing")
@@ -188,7 +190,7 @@ async def store_callback(
 
                 job["progress"] += 5
                 job["status"] = "inProgress"
-                job["events"].append({"message": "Store document processing"})
+                job["events"].append({"message": "Checking validity"})
                 publish_job(job)
 
                 with tempfile.NamedTemporaryFile() as f:
@@ -199,7 +201,7 @@ async def store_callback(
                     document.fileSize = size
 
                     job["progress"] += 10
-                    job["events"].append({"message": "Reading document"})
+                    job["events"].append({"message": "Extracting some of contents"})
                     publish_job(job)
 
                     for i, page in enumerate(reader.pages):
@@ -235,8 +237,9 @@ async def store_callback(
                                         }
                                     )
 
+                    job["events"].append({"message": "Generating thumbnail"})
                     job["events"].append(
-                        {"message": "Content document extracted", "data": data}
+                        {"message": "Predicting AI content each sentences"}
                     )
                     job["progress"] += 20
                     publish_job(job)
@@ -247,7 +250,7 @@ async def store_callback(
                     )
 
                 job["progress"] = 100
-                job["events"].append({"message": "Document store finished"})
+                job["events"].append({"message": "Document process finished"})
                 job["status"] = "success"
                 publish_job(job)
 
