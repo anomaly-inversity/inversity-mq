@@ -1,19 +1,21 @@
-import re
-import os
-import json
-import tempfile
 import asyncio
+import json
+import os
+import re
+import tempfile
+from dataclasses import dataclass
+
 import aio_pika
+from pdf2image import convert_from_path
 from pypdf import PdfReader
 from sqlalchemy import delete, select, update
-from dataclasses import dataclass
-from pdf2image import convert_from_path
 from sqlalchemy.orm import Session
+
 from app.db.schema import Document, DocumentReview, DocumentStatusEnum
-from app.util.db import get_db
-from app.util.log import logger
-from app.util.disk import s3_disk
 from app.util.ai_detector import predicts
+from app.util.db import get_db
+from app.util.disk import s3_disk
+from app.util.log import logger
 from app.util.redis import redis
 
 HEADING_PATTERN = re.compile(r"^(?:\d+(?:\.\d+)*\.?\s+[A-Z]|BAB\s+[IVX\d]+)")
@@ -252,13 +254,11 @@ async def store_callback(
                     job["events"].append({"message": "Extracting some of contents"})
                     publish_job(job)
 
-                    in_content = True
-
                     for i, page in enumerate(reader.pages):
                         text = page.extract_text()
 
                         if "....." in text or "………" in text:
-                            continue                            
+                            continue
 
                         if (
                             "daftar pustaka" in text.lower()
