@@ -254,21 +254,11 @@ async def store_callback(
 
                     in_content = True
 
-                    for page in reader.pages:
-                        text = page.extract_text()
-                        if "....." in text or "………" in text:
-                            in_content = False
-                            break
-
                     for i, page in enumerate(reader.pages):
                         text = page.extract_text()
 
                         if "....." in text or "………" in text:
-                            in_content = True
-                            continue
-
-                        if not in_content:
-                            continue
+                            continue                            
 
                         if (
                             "daftar pustaka" in text.lower()
