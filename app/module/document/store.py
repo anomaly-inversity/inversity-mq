@@ -254,16 +254,26 @@ async def store_callback(
                     job["events"].append({"message": "Extracting some of contents"})
                     publish_job(job)
 
+                    in_content = True
+
                     for i, page in enumerate(reader.pages):
                         text = page.extract_text()
 
                         if "....." in text or "………" in text:
+                            in_content = False
+                            break
+
+                    for i, page in enumerate(reader.pages):
+                        text = page.extract_text()
+
+                        if "....." in text or "………" in text:
+                            in_content = True
                             continue
 
                         if (
                             "daftar pustaka" in text.lower()
                             or "bibliography" in text.lower()
-                        ):
+                        ) and in_content:
                             break
 
                         if not text:
